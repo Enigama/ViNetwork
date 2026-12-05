@@ -1,5 +1,7 @@
 import { NetworkRequest, RequestMethod, ResourceType } from '../types';
 import { StateManager } from '../core/StateManager';
+import { isScrollAtBottom } from '../utils/scroll';
+import { hasRequestListChanged } from '../utils/requestList';
 
 export class NetworkTable {
   private container: HTMLElement;
@@ -10,8 +12,24 @@ export class NetworkTable {
   private scrollTop: number = 0;
   private lastScrollTop: number = 0;
   private lastRenderedRequests: NetworkRequest[] = [];
+  // Primitive snapshot of the previous render's request count. StateManager's
+  // addRequest() grows state.requests via push() without ever reassigning the
+  // array, and getFilteredRequests() returns that same live array by
+  // reference whenever no search/filter is active - so `lastRenderedRequests`
+  // can silently become the *same* mutable array as `requests`, and its
+  // `.length` would then already reflect the *new* count, not the old one.
+  // A primitive number can't mutate out from under us like that, so it's the
+  // only reliable way to detect "the list grew" in that case.
+  private lastRenderedRequestCount: number = 0;
   private lastSelectedIndex: number = -1;
   private hasMeasuredHeight: boolean = false; // Track if we've measured actual height
+
+  // Stick-to-bottom: whether the viewport is currently at (or within
+  // tolerance of) the bottom of the list. Recomputed on every scroll, not a
+  // one-way latch - scrolling back down re-engages it. When true, a newly
+  // arrived request auto-follows into view; when false, new requests simply
+  // accumulate below without moving the viewport.
+  private isAtBottom: boolean = true;
   
   // DOM recycling - reuse row elements instead of recreating
   private rowPool: HTMLElement[] = [];
@@ -111,6 +129,7 @@ export class NetworkTable {
     // The container has overflow-y: auto and is the actual scrollable element
     this.container.addEventListener('scroll', () => {
       this.scrollTop = this.container.scrollTop;
+      this.updateIsAtBottom();
       // Debounce scroll rendering with RAF
       if (!this.rafId) {
         this.rafId = requestAnimationFrame(() => {
@@ -121,14 +140,45 @@ export class NetworkTable {
     }, { passive: true });
   }
 
+  // Recomputes isAtBottom from the container's current scroll metrics.
+  // Called after every scroll, whether caused by the user or by our own
+  // follow-scroll - it's a live "are we at the bottom right now?" check,
+  // never a latch.
+  private updateIsAtBottom(): void {
+    this.isAtBottom = isScrollAtBottom({
+      scrollTop: this.container.scrollTop,
+      clientHeight: this.container.clientHeight,
+      scrollHeight: this.container.scrollHeight,
+    });
+  }
+
+  // Scrolls the viewport to the bottom of the list without touching
+  // selection. Used to follow newly arrived requests when the user was
+  // already at the bottom.
+  private scrollToBottom(): void {
+    this.container.scrollTop = this.container.scrollHeight;
+    this.scrollTop = this.container.scrollTop;
+    this.lastScrollTop = this.scrollTop;
+    this.updateIsAtBottom();
+  }
+
   private render(state: any): void {
     const requests = this.stateManager.getFilteredRequests();
     const tableBody = this.container.querySelector('#table-body') as HTMLElement;
     
     if (!tableBody) return;
 
-    // Check what changed to decide if we need to re-render
-    const requestsChanged = this.lastRenderedRequests !== requests;
+    // Check what changed to decide if we need to re-render. Compare both by
+    // reference (catches a reassigned/filtered array, e.g. search or a
+    // completion update's `[...requests]` spread) and by the frozen previous
+    // count (catches in-place growth via addRequest()'s push(), which keeps
+    // the same reference - see lastRenderedRequestCount above).
+    const previousRequestCount = this.lastRenderedRequestCount;
+    const requestsChanged = hasRequestListChanged({
+      previousRequests: this.lastRenderedRequests,
+      previousCount: previousRequestCount,
+      currentRequests: requests,
+    });
     const selectionChanged = this.lastSelectedIndex !== state.selectedIndex;
     const scrollChanged = this.scrollTop !== this.lastScrollTop;
 
@@ -138,8 +188,16 @@ export class NetworkTable {
 
     // Store for next comparison
     this.lastRenderedRequests = requests;
+    this.lastRenderedRequestCount = requests.length;
     this.lastSelectedIndex = state.selectedIndex;
     this.lastScrollTop = this.scrollTop;
+
+    // The list was just cleared (e.g. navigation, or 'dr'). An empty list is
+    // trivially at the bottom, so the next incoming request should follow
+    // without the user needing to touch the scrollbar first.
+    if (requestsChanged && requests.length === 0) {
+      this.isAtBottom = true;
+    }
 
     // If in collapsed mode (isInspectExpanded), only render selected row
     if (state.isInspectExpanded) {
@@ -150,9 +208,16 @@ export class NetworkTable {
         this.scrollToSelectedInstant(state.selectedIndex, tableBody);
         this.scrollTop = this.container.scrollTop;
         this.lastScrollTop = this.scrollTop;
+        this.updateIsAtBottom();
       }
       // Render rows at the current scroll position
       this.renderVirtualOptimized(requests, state.selectedIndex, tableBody);
+
+      // Stick-to-bottom: a new request arrived while the viewport was
+      // already at the bottom - follow it down. Never touches selection.
+      if (requestsChanged && requests.length > previousRequestCount && this.isAtBottom) {
+        this.scrollToBottom();
+      }
     }
   }
 
