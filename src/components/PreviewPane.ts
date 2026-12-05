@@ -2,6 +2,7 @@ import { NetworkRequest, AppMode, InspectFocus } from '../types';
 import { StateManager } from '../core/StateManager';
 import { JsonViewer } from './JsonViewer';
 import { safeStringify } from '../utils/safeJson';
+import { PayloadView } from './PayloadView';
 
 // Extend window to include jsonViewer
 declare global {
@@ -43,7 +44,7 @@ export class PreviewPane {
     tabs.forEach(tab => {
       tab.addEventListener('click', (e) => {
         const target = e.target as HTMLElement;
-        const tabName = target.dataset.tab as 'headers' | 'response' | 'preview';
+        const tabName = target.dataset.tab as 'headers' | 'payload' | 'response' | 'preview';
         this.stateManager.setState({ previewTab: tabName });
       });
     });
@@ -64,6 +65,17 @@ export class PreviewPane {
     const tabChanged = this.lastPreviewTab !== state.previewTab;
     const modeChanged = this.lastMode !== state.mode;
     const focusChanged = this.lastInspectFocus !== state.inspectFocus;
+
+    // Show the Payload tab only when the request has query params or a body;
+    // fall back to Headers if it was active and just became hidden.
+    if (requestChanged) {
+      const hasPayload = PayloadView.hasContent(selectedRequest);
+      this.setPayloadTabVisible(hasPayload);
+      if (!hasPayload && state.previewTab === 'payload') {
+        this.stateManager.setState({ previewTab: 'headers' });
+        return;
+      }
+    }
 
     // Update tabs only if changed
     if (tabChanged) {
@@ -96,6 +108,12 @@ export class PreviewPane {
     }
   }
 
+  // Show or hide the Payload tab's button and panel together.
+  private setPayloadTabVisible(visible: boolean): void {
+    const button = document.querySelector('.tab-button[data-tab="payload"]');
+    button?.classList.toggle('hidden', !visible);
+  }
+
   private updateTabs(activeTab: string): void {
     const tabs = this.container.querySelectorAll('.tab-button');
     const contents = this.container.querySelectorAll('.preview-tab');
@@ -120,6 +138,7 @@ export class PreviewPane {
         const panelName = panel.id.replace('-view', '');
         const focusMap = {
           [InspectFocus.HEADERS]: 'headers',
+          [InspectFocus.PAYLOAD]: 'payload',
           [InspectFocus.RESPONSE]: 'response',
           [InspectFocus.PREVIEW]: 'preview'
         };

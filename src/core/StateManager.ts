@@ -51,6 +51,7 @@ export class StateManager {
       inspectSearchMatches: [],
       inspectSearchIndex: 0,
       headersSelectedIndex: 0,
+      payloadSelectedIndex: 0,
       isInspectExpanded: false,
       jsonSelectedIndex: 0,
       flattenedJsonNodes: []
@@ -68,24 +69,31 @@ export class StateManager {
     
     if (!this.rafId) {
       this.rafId = requestAnimationFrame(() => {
+        // Take this batch and clear it (and the scheduling flag) *before*
+        // notifying listeners. A listener can call setState() itself
+        // (e.g. JsonViewer publishing flattenedJsonNodes from inside
+        // PreviewPane's render), and that nested call must start its own
+        // fresh batch instead of writing into this one, which is about
+        // to be discarded below.
+        const batch = this.pendingUpdates;
+        this.pendingUpdates = [];
+        this.rafId = null;
+
         // Merge all pending updates in one batch
-        const merged = Object.assign({}, ...this.pendingUpdates);
+        const merged = Object.assign({}, ...batch);
         this.state = { ...this.state, ...merged };
-        
+
         // Clear cache if filters changed
         if (merged.searchQuery !== undefined || merged.filters !== undefined) {
           this.invalidateFilterCache();
         }
-        
+
         // Reset selection to first item when search query changes
         if (merged.searchQuery !== undefined && merged.selectedIndex === undefined) {
           this.state.selectedIndex = 0;
         }
-        
+
         this.notifyListeners();
-        
-        this.pendingUpdates = [];
-        this.rafId = null;
       });
     }
   }

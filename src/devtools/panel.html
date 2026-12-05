@@ -81,6 +81,7 @@
     <div id="preview-pane" class="preview-pane">
       <div class="preview-tabs">
         <button class="tab-button active" data-tab="headers">Headers [Shift+H]</button>
+        <button class="tab-button hidden" data-tab="payload">Payload [Shift+J]</button>
         <button class="tab-button" data-tab="response">Response [Shift+L]</button>
         <button class="tab-button" data-tab="preview">Preview [Shift+P]</button>
       </div>
@@ -97,6 +98,8 @@
           </div>
         </div>
         
+        <div id="payload-view" class="preview-tab" tabindex="-1"></div>
+
         <div id="response-view" class="preview-tab" tabindex="-1">
           <pre id="response-body"></pre>
         </div>
@@ -127,7 +130,7 @@
           <dt>z</dt><dd>In Inspect: toggle fullscreen</dd>
           <dt>Ctrl+s</dt><dd>Export data</dd>
           <dt>Ctrl+d / Ctrl+u</dt><dd>In Inspect: half-page down/up</dd>
-          <dt>Shift+H/L/P</dt><dd>Switch to Headers/Response/Preview tabs</dd>
+          <dt>Shift+H/J/L/P</dt><dd>Switch to Headers/Payload/Response/Preview tabs</dd>
           <dt>q</dt><dd>Exit mode / back to Normal</dd>
         </dl>
         <p class="help-footer">Press Ctrl+? to toggle this help</p>
