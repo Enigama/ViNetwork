@@ -1,13 +1,13 @@
 import { StateManager } from '../core/StateManager';
 import { JsonNode } from '../types';
 import { safeStringify } from '../utils/safeJson';
-
-type JsonNodeType = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null';
+import { flattenJsonTree, createSubtreeCache, SubtreeCache } from '../utils/jsonTree';
 
 export class JsonViewer {
   private container: HTMLElement;
   private stateManager: StateManager;
   private currentData: unknown = null;
+  private subtreeCache: SubtreeCache = createSubtreeCache();
 
   constructor(container: HTMLElement, stateManager: StateManager) {
     this.container = container;
@@ -44,89 +44,27 @@ export class JsonViewer {
   }
 
   render(data: unknown): void {
+    // A genuinely new top-level value (new request, new payload) invalidates
+    // every cached subtree; re-rendering the same value (e.g. after toggling
+    // a node's expansion) keeps the cache, so unaffected subtrees are reused
+    // instead of being re-flattened from scratch.
+    if (data !== this.currentData) {
+      this.subtreeCache.clear();
+    }
     this.currentData = data;
     this.container.innerHTML = '';
-    const nodes = this.flattenJson(data, '', 0);
-    
+
+    const state = this.stateManager.getState();
+    const isPathExpanded = (path: string) => state.jsonExpanded.get(path) ?? true; // Default expanded
+    const nodes = flattenJsonTree(data, '', 0, isPathExpanded, this.subtreeCache);
+
     // Update state with flattened nodes
     this.stateManager.setState({ flattenedJsonNodes: nodes });
-    
-    const state = this.stateManager.getState();
-    
+
     nodes.forEach((node, index) => {
       const element = this.createNodeElement(node, index === state.jsonSelectedIndex);
       this.container.appendChild(element);
     });
-  }
-
-  // Convert nested JSON into flat array of nodes
-  private flattenJson(obj: unknown, path: string, level: number): JsonNode[] {
-    const nodes: JsonNode[] = [];
-    const state = this.stateManager.getState();
-
-    if (obj === null) {
-      return [{
-        key: path.split('.').pop() || 'null',
-        value: null,
-        type: 'null',
-        path: path || 'root',
-        isExpanded: false,
-        level: level
-      }];
-    }
-
-    if (typeof obj !== 'object') {
-      return [{
-        key: path.split('.').pop() || '',
-        value: obj,
-        type: this.getValueType(obj),
-        path: path || 'root',
-        isExpanded: false,
-        level: level
-      }];
-    }
-
-    const entries = Array.isArray(obj) 
-      ? obj.map((v, i) => [String(i), v] as const)
-      : Object.entries(obj as Record<string, unknown>);
-
-    for (const [key, value] of entries) {
-      const isArrayItem = Array.isArray(obj);
-      const nodePath = path 
-        ? (isArrayItem ? `${path}[${key}]` : `${path}.${key}`)
-        : key;
-      const isExpanded = state.jsonExpanded.get(nodePath) ?? true; // Default expanded
-
-      const node: JsonNode = {
-        key: key,
-        value: value,
-        type: this.getValueType(value),
-        path: nodePath,
-        isExpanded: isExpanded,
-        level: level
-      };
-
-      nodes.push(node);
-
-      // Recursively add children if expanded
-      if (isExpanded && value !== null && typeof value === 'object') {
-        nodes.push(...this.flattenJson(value, nodePath, level + 1));
-      }
-    }
-
-    return nodes;
-  }
-
-  // Get proper type for a value
-  private getValueType(value: unknown): JsonNodeType {
-    if (value === null) return 'null';
-    if (Array.isArray(value)) return 'array';
-    const type = typeof value;
-    if (type === 'object') return 'object';
-    if (type === 'string') return 'string';
-    if (type === 'number') return 'number';
-    if (type === 'boolean') return 'boolean';
-    return 'string'; // fallback
   }
 
   // Create DOM element for a JSON node
