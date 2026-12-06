@@ -10,6 +10,7 @@ export enum AppMode {
 // Focus areas in inspect mode
 export enum InspectFocus {
   HEADERS = 'headers',
+  PAYLOAD = 'payload',
   RESPONSE = 'response',
   PREVIEW = 'preview'
 }
@@ -66,7 +67,7 @@ export interface AppState {
   searchQuery: string;                     // Current search text
   filters: FilterState;                    // Active filters
   jsonExpanded: Map<string, boolean>;      // JSON node expansion state
-  previewTab: 'headers' | 'response' | 'preview'; // Active preview tab
+  previewTab: 'headers' | 'payload' | 'response' | 'preview'; // Active preview tab
   filterSelectedIndex: number;             // Currently selected filter (0-based)
   filterOrder: string[];                   // Custom order of filter values (excluding 'all')
   inspectFocus: InspectFocus;              // Which panel is focused in inspect mode
@@ -75,6 +76,7 @@ export interface AppState {
   inspectSearchMatches: number[];          // Line numbers of search matches
   inspectSearchIndex: number;              // Current match index
   headersSelectedIndex: number;            // Currently selected header in Headers tab
+  payloadSelectedIndex: number;            // Currently selected row in Payload tab's key-value sections
   isInspectExpanded: boolean;              // Whether inspect mode is in full-width view
   jsonSelectedIndex: number;               // Currently selected JSON node in Preview tab
   flattenedJsonNodes: JsonNode[];          // Cached flat list of visible JSON nodes

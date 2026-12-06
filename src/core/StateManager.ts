@@ -51,6 +51,7 @@ export class StateManager {
       inspectSearchMatches: [],
       inspectSearchIndex: 0,
       headersSelectedIndex: 0,
+      payloadSelectedIndex: 0,
       isInspectExpanded: false,
       jsonSelectedIndex: 0,
       flattenedJsonNodes: []

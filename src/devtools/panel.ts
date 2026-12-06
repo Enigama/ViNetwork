@@ -6,6 +6,7 @@ import { FilterManager } from '../core/FilterManager';
 import { NetworkTable } from '../components/NetworkTable';
 import { PreviewPane } from '../components/PreviewPane';
 import { HeadersList } from '../components/HeadersList';
+import { PayloadView } from '../components/PayloadView';
 import { CopyMenu } from '../components/CopyMenu';
 import { StatusBar } from '../components/StatusBar';
 import { AppMode } from '../types';
@@ -19,6 +20,7 @@ class DevToolsPanel {
   private networkTable: NetworkTable;
   private previewPane: PreviewPane;
   private headersList: HeadersList;
+  private payloadView: PayloadView;
   private copyMenu: CopyMenu;
   private statusBar: StatusBar;
 
@@ -37,16 +39,19 @@ class DevToolsPanel {
     const tableContainer = document.getElementById('network-table')!;
     const previewContainer = document.getElementById('preview-pane')!;
     const headersContainer = document.getElementById('headers-view')!;
+    const payloadContainer = document.getElementById('payload-view')!;
     const copyBarContainer = document.getElementById('copy-bar')!;
-    
+
     this.networkTable = new NetworkTable(tableContainer, this.stateManager);
     this.previewPane = new PreviewPane(previewContainer, this.stateManager);
     this.headersList = new HeadersList(headersContainer, this.stateManager);
+    this.payloadView = new PayloadView(payloadContainer, this.stateManager);
     this.copyMenu = new CopyMenu(copyBarContainer, this.stateManager);
     this.statusBar = new StatusBar(this.stateManager);
 
-    // Make headersList and copyMenu globally accessible for KeyboardHandler
+    // Make headersList, payloadView and copyMenu globally accessible for KeyboardHandler
     (window as any).headersList = this.headersList;
+    (window as any).payloadView = this.payloadView;
     (window as any).copyMenu = this.copyMenu;
 
     // Setup UI event listeners

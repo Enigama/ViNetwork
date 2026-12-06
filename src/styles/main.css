@@ -229,6 +229,10 @@ body {
   color: var(--vim-bg);
 }
 
+.tab-button.hidden {
+  display: none;
+}
+
 .preview-content {
   flex: 1;
   overflow: hidden;

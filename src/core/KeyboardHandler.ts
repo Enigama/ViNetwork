@@ -182,6 +182,11 @@ export class KeyboardHandler {
         case 'H':
           this.stateManager.setState({ previewTab: 'headers' });
           break;
+        case 'J':
+          if (this.isPayloadTabVisible()) {
+            this.stateManager.setState({ previewTab: 'payload' });
+          }
+          break;
         case 'L':
           this.stateManager.setState({ previewTab: 'response' });
           break;
@@ -282,6 +287,12 @@ export class KeyboardHandler {
           event.preventDefault();
           this.switchToPanel('headers', InspectFocus.HEADERS, '#headers-view');
           return;
+        case 'J':
+          event.preventDefault();
+          if (this.isPayloadTabVisible()) {
+            this.switchToPanel('payload', InspectFocus.PAYLOAD, '#payload-view');
+          }
+          return;
         case 'L':
           event.preventDefault();
           this.switchToPanel('response', InspectFocus.RESPONSE, '#response-view');
@@ -343,6 +354,50 @@ export class KeyboardHandler {
       if (event.key === 'G') {
         event.preventDefault();
         this.navigateHeadersTo('last');
+        return;
+      }
+    } else if (state.inspectFocus === InspectFocus.PAYLOAD && state.previewTab === 'payload') {
+      // Payload tab navigation: a JSON request payload (if present) takes over
+      // j/k/h/l/y/gg/G exactly like the Preview tab's JSON tree; otherwise these
+      // navigate the flat Query Params / Form Data rows, like Headers.
+      if (event.key === 'j') {
+        event.preventDefault();
+        this.navigatePayload(1);
+        return;
+      }
+
+      if (event.key === 'k') {
+        event.preventDefault();
+        this.navigatePayload(-1);
+        return;
+      }
+
+      if (event.key === 'h') {
+        event.preventDefault();
+        this.collapsePayloadSelection();
+        return;
+      }
+
+      if (event.key === 'l') {
+        event.preventDefault();
+        this.expandPayloadSelection();
+        return;
+      }
+
+      if (event.key === 'y') {
+        event.preventDefault();
+        this.copySelectedPayload();
+        return;
+      }
+
+      if (event.key === 'g') {
+        this.handlePayloadGSequence(event);
+        return;
+      }
+
+      if (event.key === 'G') {
+        event.preventDefault();
+        this.navigatePayloadTo('last');
         return;
       }
     } else if (state.inspectFocus === InspectFocus.PREVIEW && state.previewTab === 'preview') {
@@ -547,31 +602,43 @@ export class KeyboardHandler {
   // Cycle through inspect panels
   private cycleInspectFocus(direction: number): void {
     const state = this.stateManager.getState();
-    const panels = [InspectFocus.HEADERS, InspectFocus.RESPONSE, InspectFocus.PREVIEW];
-    const currentIndex = panels.indexOf(state.inspectFocus);
-    const newIndex = (currentIndex + direction + panels.length) % panels.length;
-    const newFocus = panels[newIndex];
-    
+    const panels = [InspectFocus.HEADERS, InspectFocus.PAYLOAD, InspectFocus.RESPONSE, InspectFocus.PREVIEW];
+    let index = panels.indexOf(state.inspectFocus);
+    let newFocus = state.inspectFocus;
+
+    // Advance in the requested direction, skipping the Payload panel while
+    // it's hidden (no query params/body on the selected request).
+    for (let i = 0; i < panels.length; i++) {
+      index = (index + direction + panels.length) % panels.length;
+      const candidate = panels[index];
+      if (candidate !== InspectFocus.PAYLOAD || this.isPayloadTabVisible()) {
+        newFocus = candidate;
+        break;
+      }
+    }
+
     // Map focus to tab and selector
     const tabMap = {
       [InspectFocus.HEADERS]: 'headers',
+      [InspectFocus.PAYLOAD]: 'payload',
       [InspectFocus.RESPONSE]: 'response',
       [InspectFocus.PREVIEW]: 'preview'
     };
-    
+
     const selectorMap = {
       [InspectFocus.HEADERS]: '#headers-view',
+      [InspectFocus.PAYLOAD]: '#payload-view',
       [InspectFocus.RESPONSE]: '#response-view',
       [InspectFocus.PREVIEW]: '#preview-view'
     };
-    
+
     this.switchToPanel(tabMap[newFocus] as any, newFocus, selectorMap[newFocus]);
   }
 
   // Helper method to switch to a specific panel
-  private switchToPanel(tab: 'headers' | 'response' | 'preview', focus: InspectFocus, selector: string): void {
+  private switchToPanel(tab: 'headers' | 'payload' | 'response' | 'preview', focus: InspectFocus, selector: string): void {
     // Remove tabindex from all panels
-    const allPanels = ['#headers-view', '#response-view', '#preview-view'];
+    const allPanels = ['#headers-view', '#payload-view', '#response-view', '#preview-view'];
     allPanels.forEach(sel => {
       const panel = document.querySelector(sel) as HTMLElement;
       if (panel) {
@@ -671,6 +738,7 @@ export class KeyboardHandler {
     const state = this.stateManager.getState();
     const panelMap = {
       [InspectFocus.HEADERS]: '#headers-view',
+      [InspectFocus.PAYLOAD]: '#payload-view',
       [InspectFocus.RESPONSE]: '#response-view',
       [InspectFocus.PREVIEW]: '#preview-view'
     };
@@ -940,6 +1008,111 @@ export class KeyboardHandler {
     const headersList = (window as unknown as { headersList?: HeadersListType }).headersList;
     if (headersList) {
       headersList.copySelectedHeader();
+    }
+  }
+
+  // Whether the Payload tab is currently shown (the selected request has
+  // query params and/or a body) — PreviewPane toggles this on the DOM.
+  private isPayloadTabVisible(): boolean {
+    const button = document.querySelector('.tab-button[data-tab="payload"]');
+    return !!button && !button.classList.contains('hidden');
+  }
+
+  // Whether the Payload tab's navigable content is a JSON tree (delegate to
+  // the embedded JsonViewer) rather than flat Query Params/Form Data rows
+  // (delegate to PayloadView itself).
+  private isPayloadJsonMode(): boolean {
+    type PayloadViewType = { hasJsonPayload: () => boolean };
+    const payloadView = (window as unknown as { payloadView?: PayloadViewType }).payloadView;
+    return !!payloadView?.hasJsonPayload();
+  }
+
+  // Navigate the Payload tab's selection
+  private navigatePayload(delta: number): void {
+    if (this.isPayloadJsonMode()) {
+      type PayloadJsonViewerType = { moveSelection: (delta: number) => void };
+      const jsonViewer = (window as unknown as { payloadJsonViewer?: PayloadJsonViewerType }).payloadJsonViewer;
+      jsonViewer?.moveSelection(delta);
+    } else {
+      type PayloadViewType = { moveSelection: (delta: number) => void };
+      const payloadView = (window as unknown as { payloadView?: PayloadViewType }).payloadView;
+      payloadView?.moveSelection(delta);
+    }
+  }
+
+  // Navigate to first or last item in the Payload tab
+  private navigatePayloadTo(position: 'first' | 'last'): void {
+    if (this.isPayloadJsonMode()) {
+      type PayloadJsonViewerType = { navigateTo: (position: 'first' | 'last') => void };
+      const jsonViewer = (window as unknown as { payloadJsonViewer?: PayloadJsonViewerType }).payloadJsonViewer;
+      jsonViewer?.navigateTo(position);
+    } else {
+      type PayloadViewType = { navigateTo: (position: 'first' | 'last') => void };
+      const payloadView = (window as unknown as { payloadView?: PayloadViewType }).payloadView;
+      payloadView?.navigateTo(position);
+    }
+  }
+
+  // Handle 'gg' sequence for Payload tab navigation
+  private handlePayloadGSequence(event: KeyboardEvent): void {
+    this.keySequence += 'g';
+
+    if (this.sequenceTimeout) {
+      clearTimeout(this.sequenceTimeout);
+    }
+
+    if (this.keySequence === 'gg') {
+      event.preventDefault();
+      this.navigatePayloadTo('first');
+      this.keySequence = '';
+    } else {
+      this.sequenceTimeout = window.setTimeout(() => {
+        this.keySequence = '';
+      }, 1000);
+    }
+  }
+
+  // Collapse current selection in the Payload tab (section or JSON node)
+  private collapsePayloadSelection(): void {
+    if (this.isPayloadJsonMode()) {
+      type PayloadJsonViewerType = { collapseCurrentNode: () => void };
+      const jsonViewer = (window as unknown as { payloadJsonViewer?: PayloadJsonViewerType }).payloadJsonViewer;
+      jsonViewer?.collapseCurrentNode();
+    } else {
+      type PayloadViewType = { collapseCurrentSection: () => void };
+      const payloadView = (window as unknown as { payloadView?: PayloadViewType }).payloadView;
+      payloadView?.collapseCurrentSection();
+    }
+  }
+
+  // Expand current selection in the Payload tab (section or JSON node)
+  private expandPayloadSelection(): void {
+    if (this.isPayloadJsonMode()) {
+      type PayloadJsonViewerType = { expandCurrentNode: () => void };
+      const jsonViewer = (window as unknown as { payloadJsonViewer?: PayloadJsonViewerType }).payloadJsonViewer;
+      jsonViewer?.expandCurrentNode();
+    } else {
+      type PayloadViewType = { expandCurrentSection: () => void };
+      const payloadView = (window as unknown as { payloadView?: PayloadViewType }).payloadView;
+      payloadView?.expandCurrentSection();
+    }
+  }
+
+  // Copy the selected Payload tab item (header row or JSON node value) to clipboard
+  private copySelectedPayload(): void {
+    if (this.isPayloadJsonMode()) {
+      type PayloadJsonViewerType = { getCurrentValue: () => string };
+      const jsonViewer = (window as unknown as { payloadJsonViewer?: PayloadJsonViewerType }).payloadJsonViewer;
+      const value = jsonViewer?.getCurrentValue();
+      if (value) {
+        navigator.clipboard.writeText(value).catch((err) => {
+          console.error('Failed to copy payload value:', err);
+        });
+      }
+    } else {
+      type PayloadViewType = { copySelectedItem: () => void };
+      const payloadView = (window as unknown as { payloadView?: PayloadViewType }).payloadView;
+      payloadView?.copySelectedItem();
     }
   }
 
