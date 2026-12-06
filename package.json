@@ -24,10 +24,12 @@
   ],
   "scripts": {
     "dev": "vite build --watch",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/chrome": "^0.0.270",
+    "tsx": "^4.23.15",
     "typescript": "^5.3.3",
     "vite": "^5.0.0"
   },
