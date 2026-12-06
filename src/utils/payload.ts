@@ -43,7 +43,18 @@ function parseUrlencodedFormData(body: string): PayloadParam[] {
   return searchParamsToList(new URLSearchParams(body));
 }
 
+// Caches the most recently parsed request's sections. A size-1 cache is
+// enough because callers in the same render pass (the Payload-tab visibility
+// check and the Payload tab's own render) always re-parse the same, currently
+// selected request object before moving on to a different one.
+let lastRequest: PayloadSource | null = null;
+let lastSections: PayloadSections | null = null;
+
 export function parseRequestPayload(request: PayloadSource): PayloadSections {
+  if (request === lastRequest && lastSections !== null) {
+    return lastSections;
+  }
+
   const body = request.requestBody;
   let formData: PayloadParam[] | null = null;
   let jsonPayload: unknown | null = null;
@@ -63,11 +74,36 @@ export function parseRequestPayload(request: PayloadSource): PayloadSections {
     }
   }
 
-  return {
+  const sections: PayloadSections = {
     queryParams: parseQueryParams(request.url),
     formData,
     jsonPayload,
     rawPayload,
+  };
+
+  lastRequest = request;
+  lastSections = sections;
+
+  return sections;
+}
+
+export type PreviewTab = 'headers' | 'payload' | 'response' | 'preview';
+
+export interface PayloadTabDecision {
+  payloadTabVisible: boolean;
+  nextPreviewTab: PreviewTab;
+}
+
+// Decides whether the Payload tab button should be shown for the newly
+// selected request, and whether the active tab needs to fall back to
+// Headers. The active tab is otherwise left exactly as it was - switching
+// requests must never reset it on its own.
+export function decidePayloadTabState(hasPayload: boolean, currentPreviewTab: PreviewTab): PayloadTabDecision {
+  const fallbackNeeded = !hasPayload && currentPreviewTab === 'payload';
+
+  return {
+    payloadTabVisible: hasPayload,
+    nextPreviewTab: fallbackNeeded ? 'headers' : currentPreviewTab,
   };
 }
 

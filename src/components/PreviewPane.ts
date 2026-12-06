@@ -3,6 +3,7 @@ import { StateManager } from '../core/StateManager';
 import { JsonViewer } from './JsonViewer';
 import { safeStringify } from '../utils/safeJson';
 import { PayloadView } from './PayloadView';
+import { decidePayloadTabState } from '../utils/payload';
 
 // Extend window to include jsonViewer
 declare global {
@@ -70,9 +71,10 @@ export class PreviewPane {
     // fall back to Headers if it was active and just became hidden.
     if (requestChanged) {
       const hasPayload = PayloadView.hasContent(selectedRequest);
-      this.setPayloadTabVisible(hasPayload);
-      if (!hasPayload && state.previewTab === 'payload') {
-        this.stateManager.setState({ previewTab: 'headers' });
+      const decision = decidePayloadTabState(hasPayload, state.previewTab);
+      this.setPayloadTabVisible(decision.payloadTabVisible);
+      if (decision.nextPreviewTab !== state.previewTab) {
+        this.stateManager.setState({ previewTab: decision.nextPreviewTab });
         return;
       }
     }

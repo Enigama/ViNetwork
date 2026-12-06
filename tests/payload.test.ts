@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRequestPayload, hasPayloadContent } from '../src/utils/payload';
+import { parseRequestPayload, hasPayloadContent, decidePayloadTabState } from '../src/utils/payload';
 
 test('a request with no query string and no body has nothing to show', () => {
   const sections = parseRequestPayload({
@@ -110,4 +110,63 @@ test('a JSON request body is parsed into jsonPayload', () => {
   assert.deepEqual(sections.jsonPayload, { name: 'Ada', age: 30 });
   assert.equal(sections.rawPayload, null);
   assert.equal(hasPayloadContent(sections), true);
+});
+
+test('parsing the same request object twice reuses the cached sections, instead of re-parsing', () => {
+  const request = {
+    url: 'https://example.com/api/users?page=2',
+    requestHeaders: { 'content-type': 'application/json' },
+    requestBody: '{"name":"Ada"}',
+  };
+
+  const first = parseRequestPayload(request);
+  const second = parseRequestPayload(request);
+
+  assert.equal(
+    second,
+    first,
+    'calling parseRequestPayload twice with the same request object should return the same cached result, not a freshly parsed one'
+  );
+});
+
+test('parsing a different request after a cached one returns fresh sections, not the stale cached ones', () => {
+  const requestA = {
+    url: 'https://example.com/api/users?page=2',
+    requestHeaders: {},
+    requestBody: undefined,
+  };
+  const requestB = {
+    url: 'https://example.com/api/orders?page=9',
+    requestHeaders: {},
+    requestBody: undefined,
+  };
+
+  parseRequestPayload(requestA);
+  const sectionsB = parseRequestPayload(requestB);
+
+  assert.deepEqual(sectionsB.queryParams, [{ key: 'page', value: '9' }]);
+});
+
+test('switching to a request stays on the currently active tab, even if that request has no payload', () => {
+  const decision = decidePayloadTabState(false, 'preview');
+
+  assert.equal(
+    decision.nextPreviewTab,
+    'preview',
+    'the active tab should never be forced back to headers unless it was the Payload tab itself'
+  );
+});
+
+test('switching to a request that still has payload keeps the Payload tab visible and active', () => {
+  const decision = decidePayloadTabState(true, 'payload');
+
+  assert.equal(decision.payloadTabVisible, true);
+  assert.equal(decision.nextPreviewTab, 'payload');
+});
+
+test('switching to a request with no payload while Payload is active falls back to Headers and hides the tab', () => {
+  const decision = decidePayloadTabState(false, 'payload');
+
+  assert.equal(decision.payloadTabVisible, false);
+  assert.equal(decision.nextPreviewTab, 'headers');
 });
