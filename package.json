@@ -1,6 +1,6 @@
 {
   "name": "vinetwork",
-  "version": "1.0.1",
+  "version": "1.0.0",
   "description": "Chrome DevTools extension with Vim-style keyboard navigation for network requests",
   "type": "module",
   "author": "Enigama",
